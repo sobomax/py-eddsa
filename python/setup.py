@@ -57,6 +57,8 @@ lib_sources = [
     "x25519.c",
     "burn.c",
     "burnstack.c",
+    "ristretto.c",
+    "ristretto255.c",
 ]
 
 sources = ["eddsa/_eddsa.c"] + [str(vendor_lib_dir / source) for source in lib_sources]

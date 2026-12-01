@@ -205,6 +205,204 @@ py_sk_ed25519_to_x25519(PyObject *self, PyObject *args)
     return result;
 }
 
+/*
+ * Ristretto255 (RFC 9496) and scalar helpers.
+ *
+ * All scalar I/O is little-endian and reduced modulo
+ * L = 2^252 + 27742317777372353535851937790883648493.  No Ed25519
+ * clamping.  Wrong-type inputs raise TypeError (buffer protocol);
+ * wrong-length inputs raise ValueError.  Group equality is determined
+ * by canonical encoding comparison (quotient representation); a valid
+ * encoding (including the all-zero identity) is not an acceptable
+ * authentication public key -- ristretto255_verify rejects identity A.
+ */
+
+static PyObject *
+py_scalar_reduce_wide(PyObject *self, PyObject *args)
+{
+    Py_buffer in;
+    PyObject *result;
+
+    (void)self;
+    if (!PyArg_ParseTuple(args, "y*:scalar_reduce_wide", &in)) {
+        return NULL;
+    }
+    if (expect_len(&in, 64, "in") < 0) {
+        PyBuffer_Release(&in);
+        return NULL;
+    }
+    result = PyBytes_FromStringAndSize(NULL, SCALAR_LEN);
+    if (result != NULL) {
+        scalar_reduce_wide((uint8_t *)PyBytes_AS_STRING(result), (const uint8_t *)in.buf);
+    }
+    PyBuffer_Release(&in);
+    return result;
+}
+
+static PyObject *
+py_scalar_reduce_hash(PyObject *self, PyObject *args)
+{
+    Py_buffer in;
+    PyObject *result;
+
+    (void)self;
+    if (!PyArg_ParseTuple(args, "y*:scalar_reduce_hash", &in)) {
+        return NULL;
+    }
+    if (expect_len(&in, SCALAR_LEN, "in") < 0) {
+        PyBuffer_Release(&in);
+        return NULL;
+    }
+    result = PyBytes_FromStringAndSize(NULL, SCALAR_LEN);
+    if (result != NULL) {
+        scalar_reduce_hash((uint8_t *)PyBytes_AS_STRING(result), (const uint8_t *)in.buf);
+    }
+    PyBuffer_Release(&in);
+    return result;
+}
+
+static PyObject *
+py_sc_mul32(PyObject *self, PyObject *args)
+{
+    Py_buffer a, b;
+    PyObject *result;
+
+    (void)self;
+    if (!PyArg_ParseTuple(args, "y*y*:sc_mul32", &a, &b)) {
+        return NULL;
+    }
+    if (expect_len(&a, SCALAR_LEN, "a") < 0 ||
+        expect_len(&b, SCALAR_LEN, "b") < 0) {
+        PyBuffer_Release(&b);
+        PyBuffer_Release(&a);
+        return NULL;
+    }
+    result = PyBytes_FromStringAndSize(NULL, SCALAR_LEN);
+    if (result != NULL) {
+        sc_mul32((uint8_t *)PyBytes_AS_STRING(result),
+                 (const uint8_t *)a.buf, (const uint8_t *)b.buf);
+    }
+    PyBuffer_Release(&b);
+    PyBuffer_Release(&a);
+    return result;
+}
+
+static PyObject *
+py_sc_add32(PyObject *self, PyObject *args)
+{
+    Py_buffer a, b;
+    PyObject *result;
+
+    (void)self;
+    if (!PyArg_ParseTuple(args, "y*y*:sc_add32", &a, &b)) {
+        return NULL;
+    }
+    if (expect_len(&a, SCALAR_LEN, "a") < 0 ||
+        expect_len(&b, SCALAR_LEN, "b") < 0) {
+        PyBuffer_Release(&b);
+        PyBuffer_Release(&a);
+        return NULL;
+    }
+    result = PyBytes_FromStringAndSize(NULL, SCALAR_LEN);
+    if (result != NULL) {
+        sc_add32((uint8_t *)PyBytes_AS_STRING(result),
+                 (const uint8_t *)a.buf, (const uint8_t *)b.buf);
+    }
+    PyBuffer_Release(&b);
+    PyBuffer_Release(&a);
+    return result;
+}
+
+static PyObject *
+py_sc_is_canonical(PyObject *self, PyObject *args)
+{
+    Py_buffer in;
+    PyObject *result;
+
+    (void)self;
+    if (!PyArg_ParseTuple(args, "y*:sc_is_canonical", &in)) {
+        return NULL;
+    }
+    if (expect_len(&in, SCALAR_LEN, "in") < 0) {
+        PyBuffer_Release(&in);
+        return NULL;
+    }
+    result = PyBool_FromLong(sc_is_canonical((const uint8_t *)in.buf));
+    PyBuffer_Release(&in);
+    return result;
+}
+
+static PyObject *
+py_ristretto255_base(PyObject *self, PyObject *args)
+{
+    Py_buffer in;
+    PyObject *result;
+
+    (void)self;
+    if (!PyArg_ParseTuple(args, "y*:ristretto255_base", &in)) {
+        return NULL;
+    }
+    if (expect_len(&in, SCALAR_LEN, "scalar") < 0) {
+        PyBuffer_Release(&in);
+        return NULL;
+    }
+    result = PyBytes_FromStringAndSize(NULL, 32);
+    if (result != NULL) {
+        ristretto255_base((uint8_t *)PyBytes_AS_STRING(result), (const uint8_t *)in.buf);
+    }
+    PyBuffer_Release(&in);
+    return result;
+}
+
+static PyObject *
+py_ristretto255_is_canonical(PyObject *self, PyObject *args)
+{
+    Py_buffer in;
+    PyObject *result;
+
+    (void)self;
+    if (!PyArg_ParseTuple(args, "y*:ristretto255_is_canonical", &in)) {
+        return NULL;
+    }
+    if (expect_len(&in, 32, "in") < 0) {
+        PyBuffer_Release(&in);
+        return NULL;
+    }
+    result = PyBool_FromLong(ristretto255_is_canonical((const uint8_t *)in.buf));
+    PyBuffer_Release(&in);
+    return result;
+}
+
+static PyObject *
+py_ristretto255_verify(PyObject *self, PyObject *args)
+{
+    Py_buffer a, r, s, c;
+    PyObject *result;
+
+    (void)self;
+    if (!PyArg_ParseTuple(args, "y*y*y*y*:ristretto255_verify", &a, &r, &s, &c)) {
+        return NULL;
+    }
+    if (expect_len(&a, 32, "A") < 0 ||
+        expect_len(&r, 32, "R") < 0 ||
+        expect_len(&s, 32, "s") < 0 ||
+        expect_len(&c, 32, "c") < 0) {
+        PyBuffer_Release(&c);
+        PyBuffer_Release(&s);
+        PyBuffer_Release(&r);
+        PyBuffer_Release(&a);
+        return NULL;
+    }
+    result = PyBool_FromLong(
+        ristretto255_verify((const uint8_t *)a.buf, (const uint8_t *)r.buf,
+                            (const uint8_t *)s.buf, (const uint8_t *)c.buf));
+    PyBuffer_Release(&c);
+    PyBuffer_Release(&s);
+    PyBuffer_Release(&r);
+    PyBuffer_Release(&a);
+    return result;
+}
+
 static PyMethodDef module_methods[] = {
     {"ed25519_genpub", py_ed25519_genpub, METH_VARARGS, PyDoc_STR("Return an Ed25519 public key for a 32-byte secret key.")},
     {"ed25519_sign", py_ed25519_sign, METH_VARARGS, PyDoc_STR("Return a 64-byte Ed25519 signature for sec, pub, and data.")},
@@ -213,6 +411,14 @@ static PyMethodDef module_methods[] = {
     {"x25519", py_x25519, METH_VARARGS, PyDoc_STR("Return the X25519 shared value for scalar and point.")},
     {"pk_ed25519_to_x25519", py_pk_ed25519_to_x25519, METH_VARARGS, PyDoc_STR("Convert an Ed25519 public key to an X25519 public key.")},
     {"sk_ed25519_to_x25519", py_sk_ed25519_to_x25519, METH_VARARGS, PyDoc_STR("Convert an Ed25519 secret key to an X25519 secret key.")},
+    {"scalar_reduce_wide", py_scalar_reduce_wide, METH_VARARGS, PyDoc_STR("Reduce a 64-byte little-endian integer modulo L, returning 32 bytes.")},
+    {"scalar_reduce_hash", py_scalar_reduce_hash, METH_VARARGS, PyDoc_STR("Reduce a 32-byte little-endian hash modulo L, returning 32 bytes.")},
+    {"sc_mul32", py_sc_mul32, METH_VARARGS, PyDoc_STR("Return a * b mod L for two 32-byte little-endian scalars.")},
+    {"sc_add32", py_sc_add32, METH_VARARGS, PyDoc_STR("Return a + b mod L for two 32-byte little-endian scalars.")},
+    {"sc_is_canonical", py_sc_is_canonical, METH_VARARGS, PyDoc_STR("Return True if a 32-byte little-endian scalar is canonical (value < L).")},
+    {"ristretto255_base", py_ristretto255_base, METH_VARARGS, PyDoc_STR("Return the canonical Ristretto255 encoding of scalar * G.")},
+    {"ristretto255_is_canonical", py_ristretto255_is_canonical, METH_VARARGS, PyDoc_STR("Return True if a 32-byte Ristretto255 encoding is a valid (canonical) encoding.")},
+    {"ristretto255_verify", py_ristretto255_verify, METH_VARARGS, PyDoc_STR("Return True if s * G - c * A == R; canonical encodings only, identity A rejected.")},
     {"eddsa_genpub", py_ed25519_genpub, METH_VARARGS, PyDoc_STR("Obsolete alias for ed25519_genpub.")},
     {"eddsa_sign", py_ed25519_sign, METH_VARARGS, PyDoc_STR("Obsolete alias for ed25519_sign.")},
     {"eddsa_verify", py_ed25519_verify, METH_VARARGS, PyDoc_STR("Obsolete alias for ed25519_verify.")},
@@ -243,7 +449,8 @@ PyInit__eddsa(void)
     }
     if (PyModule_AddIntConstant(module, "ED25519_KEY_LEN", ED25519_KEY_LEN) < 0 ||
         PyModule_AddIntConstant(module, "ED25519_SIG_LEN", ED25519_SIG_LEN) < 0 ||
-        PyModule_AddIntConstant(module, "X25519_KEY_LEN", X25519_KEY_LEN) < 0) {
+        PyModule_AddIntConstant(module, "X25519_KEY_LEN", X25519_KEY_LEN) < 0 ||
+        PyModule_AddIntConstant(module, "SCALAR_LEN", SCALAR_LEN) < 0) {
         Py_DECREF(module);
         return NULL;
     }
