@@ -15,6 +15,15 @@ OPERATIONS = [
     ("x25519", "x25519"),
     ("pk_ed25519_to_x25519", "pk convert"),
     ("sk_ed25519_to_x25519", "sk convert"),
+    ("scalar_reduce_wide", "reduce 64B"),
+    ("ristretto255_base", "Ristretto base"),
+    ("ristretto255_is_canonical", "Ristretto validate"),
+    ("ristretto255_verify", "Ristretto verify"),
+]
+
+PYTHON_OPERATIONS = OPERATIONS + [
+    ("ristretto255_schnorr_sha256_prove_256b", "Schnorr prove 256B"),
+    ("ristretto255_schnorr_sha256_verify_256b", "Schnorr verify 256B"),
 ]
 
 
@@ -27,13 +36,16 @@ def kilo_ops_per_second(result, name):
 
 
 def format_kps(result, name):
+    if name not in result["benchmarks"]:
+        return "—"
     return f"{kilo_ops_per_second(result, name):,.1f}"
 
 _uar = b'\xf0\x9f\x94\xba'.decode('utf-8') # Up arrow (red)
 _dar = b'\xe2\xac\x87\xef\xb8\x8f'.decode('utf-8') # Down arrow
 
 def format_delta_from_c(result, c_result, name):
-    if c_result is None:
+    if (c_result is None or name not in c_result["benchmarks"]
+            or name not in result["benchmarks"]):
         return ""
     c_ops = ops_per_second(c_result, name)
     if c_ops == 0:
@@ -57,9 +69,9 @@ def average_group(group):
         "benchmarks": {},
     }
     for name, _ in OPERATIONS:
-        averaged["benchmarks"][name] = {
-            "ops_per_second": sum(ops_per_second(item, name) for item in group) / len(group)
-        }
+        rates = [ops_per_second(item, name) for item in group if name in item["benchmarks"]]
+        if rates:
+            averaged["benchmarks"][name] = {"ops_per_second": sum(rates) / len(rates)}
     return averaged
 
 
@@ -99,7 +111,7 @@ def append_python_table(lines, python_results, c_by_platform):
         "<th>Python</th>",
         "<th>Architecture</th>",
     ])
-    for _, label in OPERATIONS:
+    for _, label in PYTHON_OPERATIONS:
         lines.append(f"<th>{html.escape(label)}</th>")
     lines.extend([
         "</tr>",
@@ -151,7 +163,7 @@ def append_python_table(lines, python_results, c_by_platform):
                             f'<td rowspan="{len(arch_rows)}"><code>{html.escape(arch)}</code></td>'
                         )
                         arch_cell_pending = False
-                    for name, _ in OPERATIONS:
+                    for name, _ in PYTHON_OPERATIONS:
                         lines.append(
                             f'<td align="right"><p>{format_python_cell(result, c_result, name)}</p></td>'
                         )
@@ -232,7 +244,7 @@ def main():
             result.get("compiler", ""),
             str(result["runs"]),
         ]
-        cells.extend(f"{kilo_ops_per_second(result, name):,.1f}" for name, _ in OPERATIONS)
+        cells.extend(format_kps(result, name) for name, _ in OPERATIONS)
         lines.append("| " + " | ".join(cells) + " |")
 
     lines.extend([

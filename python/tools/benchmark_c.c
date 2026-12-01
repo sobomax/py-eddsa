@@ -17,6 +17,11 @@ static uint8_t msg[256];
 static uint8_t pub[ED25519_KEY_LEN];
 static uint8_t sig[ED25519_SIG_LEN];
 static uint8_t point[X25519_KEY_LEN];
+static uint8_t r_secret[SCALAR_LEN];
+static uint8_t r_public[32];
+static uint8_t commitment[32];
+static uint8_t response[SCALAR_LEN];
+static uint8_t challenge[SCALAR_LEN];
 static uint8_t out[ED25519_SIG_LEN];
 static volatile uint8_t sink_byte;
 static volatile bool sink_bool;
@@ -93,6 +98,36 @@ op_sk_ed25519_to_x25519(void)
 }
 
 
+static void
+op_scalar_reduce_wide(void)
+{
+    scalar_reduce_wide(out, msg);
+    sink_byte ^= out[0];
+}
+
+
+static void
+op_ristretto255_base(void)
+{
+    ristretto255_base(out, r_secret);
+    sink_byte ^= out[0];
+}
+
+
+static void
+op_ristretto255_is_canonical(void)
+{
+    sink_bool ^= ristretto255_is_canonical(r_public) != 0;
+}
+
+
+static void
+op_ristretto255_verify(void)
+{
+    sink_bool ^= ristretto255_verify(r_public, commitment, response, challenge);
+}
+
+
 static double
 sample_operation(void (*func)(void), unsigned long loops)
 {
@@ -144,6 +179,8 @@ int
 main(void)
 {
     size_t i;
+    uint8_t nonce[SCALAR_LEN];
+    uint8_t product[SCALAR_LEN];
 
     rng_state = RNG_SEED;
     for (i = 0; i < sizeof(sec); i++) {
@@ -158,6 +195,18 @@ main(void)
     ed25519_sign(sig, sec, pub, msg, sizeof(msg));
     x25519_base(point, other_sec);
 
+    scalar_reduce_hash(r_secret, sec);
+    scalar_reduce_wide(nonce, msg);
+    scalar_reduce_hash(challenge, other_sec);
+    ristretto255_base(r_public, r_secret);
+    ristretto255_base(commitment, nonce);
+    sc_mul32(product, challenge, r_secret);
+    sc_add32(response, nonce, product);
+    if (!ristretto255_verify(r_public, commitment, response, challenge)) {
+        fputs("Ristretto255 verification fixture is invalid\n", stderr);
+        return 1;
+    }
+
     printf("{\"benchmarks\":{");
     print_result("ed25519_genpub", op_ed25519_genpub, false);
     print_result("ed25519_sign_256b", op_ed25519_sign, true);
@@ -166,6 +215,10 @@ main(void)
     print_result("x25519", op_x25519, true);
     print_result("pk_ed25519_to_x25519", op_pk_ed25519_to_x25519, true);
     print_result("sk_ed25519_to_x25519", op_sk_ed25519_to_x25519, true);
+    print_result("scalar_reduce_wide", op_scalar_reduce_wide, true);
+    print_result("ristretto255_base", op_ristretto255_base, true);
+    print_result("ristretto255_is_canonical", op_ristretto255_is_canonical, true);
+    print_result("ristretto255_verify", op_ristretto255_verify, true);
     printf("}}\n");
 
     (void)sink_byte;

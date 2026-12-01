@@ -27,6 +27,8 @@ LIB_SOURCES = [
     "fld.c",
     "sc.c",
     "ed.c",
+    "ristretto.c",
+    "ristretto255.c",
     "sha512.c",
     "ed25519-sha512.c",
     "x25519.c",

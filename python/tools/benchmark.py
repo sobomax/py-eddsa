@@ -53,6 +53,23 @@ def build_operations():
     sig = eddsa.ed25519_sign(sec, pub, msg)
     point = eddsa.x25519_base(other_sec)
 
+    wide = msg[:64]
+    r_secret = eddsa.scalar_reduce_hash(sec)
+    nonce = eddsa.scalar_reduce_wide(wide)
+    challenge = eddsa.scalar_reduce_hash(other_sec)
+    r_public = eddsa.ristretto255_base(r_secret)
+    commitment = eddsa.ristretto255_base(nonce)
+    response = eddsa.sc_add32(nonce, eddsa.sc_mul32(challenge, r_secret))
+
+    def frame(commitment):
+        return b"py-eddsa/benchmark/v1\0" + r_public + commitment + msg
+
+    proof = eddsa.schnorr_prove(r_secret, frame)
+    if not eddsa.ristretto255_verify(r_public, commitment, response, challenge):
+        raise RuntimeError("Ristretto255 verification fixture is invalid")
+    if not eddsa.schnorr_verify(r_public, proof, frame):
+        raise RuntimeError("Schnorr proof fixture is invalid")
+
     return [
         ("ed25519_genpub", lambda: eddsa.ed25519_genpub(sec)),
         ("ed25519_sign_256b", lambda: eddsa.ed25519_sign(sec, pub, msg)),
@@ -61,6 +78,15 @@ def build_operations():
         ("x25519", lambda: eddsa.x25519(sec, point)),
         ("pk_ed25519_to_x25519", lambda: eddsa.pk_ed25519_to_x25519(pub)),
         ("sk_ed25519_to_x25519", lambda: eddsa.sk_ed25519_to_x25519(sec)),
+        ("scalar_reduce_wide", lambda: eddsa.scalar_reduce_wide(wide)),
+        ("ristretto255_base", lambda: eddsa.ristretto255_base(r_secret)),
+        ("ristretto255_is_canonical", lambda: eddsa.ristretto255_is_canonical(r_public)),
+        ("ristretto255_verify", lambda: eddsa.ristretto255_verify(
+            r_public, commitment, response, challenge)),
+        ("ristretto255_schnorr_sha256_prove_256b", lambda:
+            eddsa.schnorr_prove(r_secret, frame)),
+        ("ristretto255_schnorr_sha256_verify_256b", lambda:
+            eddsa.schnorr_verify(r_public, proof, frame)),
     ]
 
 
