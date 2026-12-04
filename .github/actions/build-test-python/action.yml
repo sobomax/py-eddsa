@@ -1,0 +1,91 @@
+name: Build and test Python
+description: Build, test, and benchmark one Python and compiler combination.
+inputs:
+  os:
+    description: Target OS
+    required: true
+  compiler:
+    description: Compiler name
+    required: true
+  python-version:
+    description: Python version for setup-python
+    required: true
+runs:
+  using: composite
+  steps:
+    # Each macOS version needs a fresh build tree, just like a matrix job.
+    - name: Clean build outputs
+      if: inputs.os == 'macos'
+      shell: bash
+      run: git clean -fdx
+
+    - name: Set up Python ${{ inputs.python-version }}
+      uses: actions/setup-python@v6
+      env:
+        PIP_NO_CACHE_DIR: "1"
+      with:
+        python-version: ${{ inputs.python-version }}
+
+    - name: Install dependencies
+      run: |
+        python -m pip install --upgrade pip
+        python -m pip install --upgrade build setuptools wheel
+      shell: bash
+
+    - name: Build package
+      if: inputs.compiler != 'msvc' && inputs.compiler != 'clang-cl'
+      run: CC=${{ inputs.compiler }} python -m build --sdist --wheel --outdir dist python
+      shell: bash
+
+    - name: Build package
+      if: inputs.compiler == 'msvc' || inputs.compiler == 'clang-cl'
+      run: python -m build --sdist --wheel --outdir dist python
+      shell: bash
+
+    - name: Install package
+      run: python -m pip install dist/*.whl
+      shell: bash
+
+    - name: Run Python tests
+      run: python -m unittest discover -s python/tests -p 'test_*.py'
+      shell: bash
+
+    - name: Run C tests
+      if: inputs.os != 'windows'
+      run: python python/setup.py runctest
+      shell: bash
+
+    - name: Run benchmark
+      run: |
+        WHEEL_FILE="$(ls dist/*.whl | head -n 1)"
+        WHEEL_NAME="$(basename "${WHEEL_FILE}")"
+        python python/tools/benchmark.py \
+          --json "benchmark-python-${{ inputs.os }}-${{ inputs.compiler }}-${{ inputs.python-version }}.json" \
+          --target "${{ inputs.os }}" \
+          --compiler "${{ inputs.compiler }}" \
+          --wheel "${WHEEL_NAME}"
+      shell: bash
+
+    - name: Run C benchmark
+      if: inputs.compiler != 'msvc'
+      run: |
+        CC=${{ inputs.compiler }} python python/tools/benchmark_c.py \
+          --json "benchmark-c-${{ inputs.os }}-${{ inputs.compiler }}-${{ inputs.python-version }}.json" \
+          --target "${{ inputs.os }}" \
+          --compiler "${{ inputs.compiler }}"
+      shell: bash
+
+    - name: Run C benchmark
+      if: inputs.compiler == 'msvc'
+      run: |
+        python python/tools/benchmark_c.py \
+          --json "benchmark-c-${{ inputs.os }}-${{ inputs.compiler }}-${{ inputs.python-version }}.json" \
+          --target "${{ inputs.os }}" \
+          --compiler "${{ inputs.compiler }}"
+      shell: bash
+
+    - name: Upload benchmark results
+      uses: actions/upload-artifact@v7
+      with:
+        name: benchmark-${{ inputs.os }}-${{ inputs.compiler }}-${{ inputs.python-version }}
+        path: benchmark-*.json

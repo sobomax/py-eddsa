@@ -23,21 +23,6 @@ jobs:
         python-version: ["3.10", "3.11", "3.12", "3.13", "3.14", "3.15-dev"]
         compiler: [gcc, clang]
         include:
-          - os: macos
-            python-version: "3.11"
-            compiler: clang
-          - os: macos
-            python-version: "3.12"
-            compiler: clang
-          - os: macos
-            python-version: "3.13"
-            compiler: clang
-          - os: macos
-            python-version: "3.14"
-            compiler: clang
-          - os: macos
-            python-version: "3.15-dev"
-            compiler: clang
           - os: windows
             python-version: "3.11"
             compiler: msvc
@@ -60,80 +45,69 @@ jobs:
     steps:
       - uses: actions/checkout@v6
 
-      - name: Set up Python ${{ matrix.python-version }}
-        uses: actions/setup-python@v6
-        env:
-          PIP_NO_CACHE_DIR: "1"
+      - uses: ./.github/actions/build-test-python
         with:
+          os: ${{ matrix.os }}
+          compiler: ${{ matrix.compiler }}
           python-version: ${{ matrix.python-version }}
 
-      - name: Install dependencies
-        run: |
-          python -m pip install --upgrade pip
-          python -m pip install --upgrade build setuptools wheel
-        shell: bash
-
-      - name: Build package
-        if: matrix.compiler != 'msvc' && matrix.compiler != 'clang-cl'
-        run: CC=${{ matrix.compiler }} python -m build --sdist --wheel --outdir dist python
-        shell: bash
-
-      - name: Build package
-        if: matrix.compiler == 'msvc' || matrix.compiler == 'clang-cl'
-        run: python -m build --sdist --wheel --outdir dist python
-        shell: bash
-
-      - name: Install package
-        run: python -m pip install dist/*.whl
-        shell: bash
-
-      - name: Run Python tests
-        run: python -m unittest discover -s python/tests -p 'test_*.py'
-        shell: bash
-
-      - name: Run C tests
-        if: matrix.os != 'windows'
-        run: python python/setup.py runctest
-        shell: bash
-
-      - name: Run benchmark
-        run: |
-          WHEEL_FILE="$(ls dist/*.whl | head -n 1)"
-          WHEEL_NAME="$(basename "${WHEEL_FILE}")"
-          python python/tools/benchmark.py \
-            --json "benchmark-python-${{ matrix.os }}-${{ matrix.compiler }}-${{ matrix.python-version }}.json" \
-            --target "${{ matrix.os }}" \
-            --compiler "${{ matrix.compiler }}" \
-            --wheel "${WHEEL_NAME}"
-        shell: bash
-
-      - name: Run C benchmark
-        if: matrix.compiler != 'msvc'
-        run: |
-          CC=${{ matrix.compiler }} python python/tools/benchmark_c.py \
-            --json "benchmark-c-${{ matrix.os }}-${{ matrix.compiler }}-${{ matrix.python-version }}.json" \
-            --target "${{ matrix.os }}" \
-            --compiler "${{ matrix.compiler }}"
-        shell: bash
-
-      - name: Run C benchmark
-        if: matrix.compiler == 'msvc'
-        run: |
-          python python/tools/benchmark_c.py \
-            --json "benchmark-c-${{ matrix.os }}-${{ matrix.compiler }}-${{ matrix.python-version }}.json" \
-            --target "${{ matrix.os }}" \
-            --compiler "${{ matrix.compiler }}"
-        shell: bash
-
-      - name: Upload benchmark results
-        uses: actions/upload-artifact@v7
+  build_test_macos:
+    name: Build & Test Python (macOS)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v6
+      - name: Test Python 3.11
+        id: py311
+        continue-on-error: true
+        uses: ./.github/actions/build-test-python
         with:
-          name: benchmark-${{ matrix.os }}-${{ matrix.compiler }}-${{ matrix.python-version }}
-          path: benchmark-*.json
+          os: macos
+          compiler: clang
+          python-version: "3.11"
+      - name: Test Python 3.12
+        id: py312
+        continue-on-error: true
+        uses: ./.github/actions/build-test-python
+        with:
+          os: macos
+          compiler: clang
+          python-version: "3.12"
+      - name: Test Python 3.13
+        id: py313
+        continue-on-error: true
+        uses: ./.github/actions/build-test-python
+        with:
+          os: macos
+          compiler: clang
+          python-version: "3.13"
+      - name: Test Python 3.14
+        id: py314
+        continue-on-error: true
+        uses: ./.github/actions/build-test-python
+        with:
+          os: macos
+          compiler: clang
+          python-version: "3.14"
+      - name: Test Python 3.15-dev
+        id: py315
+        continue-on-error: true
+        uses: ./.github/actions/build-test-python
+        with:
+          os: macos
+          compiler: clang
+          python-version: "3.15-dev"
+      - name: Check all Python versions passed
+        if: >-
+          steps.py311.outcome != 'success' ||
+          steps.py312.outcome != 'success' ||
+          steps.py313.outcome != 'success' ||
+          steps.py314.outcome != 'success' ||
+          steps.py315.outcome != 'success'
+        run: exit 1
 
   benchmark_summary:
     name: Benchmark Summary
-    needs: build_test_python
+    needs: [build_test_python, build_test_macos]
     runs-on: ubuntu-latest
 
     steps:
@@ -154,7 +128,7 @@ jobs:
 
   build_wheels:
     name: Build Wheels (${{ matrix.artifact-suffix }})
-    needs: build_test_python
+    needs: [build_test_python, build_test_macos]
     runs-on: ${{ matrix.os }}-latest
     strategy:
       fail-fast: false
